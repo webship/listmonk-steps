@@ -341,7 +341,12 @@ async function signInAs(world, handle) {
   const kept = sessions.get(handle);
   if (kept) {
     await world.context.addCookies(kept);
-    if (same(await currentUser(world), user.username)) { world.amLoggedIn = handle; return; }
+    if (same(await currentUser(world), user.username)) {
+      world.amLoggedIn = handle;
+      // An admin page that is open draws the menu of the account it loaded with: open it again for this one.
+      if (page.url().startsWith(base(world)) && /\/admin(\/|$)/.test(new URL(page.url()).pathname)) await go(world, new URL(page.url()).pathname);
+      return;
+    }
     sessions.delete(handle);
     await dropSession(world);
   }
