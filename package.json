@@ -1,11 +1,12 @@
 {
   "name": "@webship-js/listmonk-steps",
   "version": "2.0.0",
-  "description": "Cucumber step definitions for open-source newsletter and mailing list managers of the Listmonk kind, a pack for webship-js (Playwright and Cucumber).",
+  "description": "Cucumber step definitions for open-source newsletter and mailing list managers of the listmonk kind (Go and PostgreSQL), a pack for webship-js (Playwright and Cucumber): the first-run form, the login and what each role may see, mailing lists (public or private, single or double opt-in), subscribers (attributes, blocklist, a CSV import), campaigns (content, template, preview, test mail, schedule, send, state and numbers), templates, the public subscription form with the double opt-in mail read in the mail catcher, the settings and the mail servers, users and user roles.",
   "main": "tests/step-definitions/newsletter-helpers.js",
   "files": [
     "tests/step-definitions/",
     "tests/features/",
+    "tests/fixtures/",
     "site/",
     "README.md",
     "LICENSE",
@@ -71,5 +72,8 @@
   },
   "overrides": {
     "@cucumber/cucumber": "^12"
+  },
+  "dependencies": {
+    "@webship-js/mailpit-steps": "^2.0.0"
   }
 }

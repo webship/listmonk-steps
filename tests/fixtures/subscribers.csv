@@ -1,0 +1,4 @@
+email,name,attributes
+webship-import-1@example.com,Webship Import One,"{""city"": ""Amman"", ""plan"": ""free""}"
+webship-import-2@example.com,Webship Import Two,"{""city"": ""Irbid"", ""plan"": ""pro""}"
+webship-import-3@example.com,Webship Import Three,"{""city"": ""Aqaba"", ""plan"": ""free""}"
