@@ -19,8 +19,41 @@
 
 const webship = require('webship-js/tests/step-definitions/webship');
 
-// The budgets of the waits (milliseconds): each is a ceiling, not a pause. The step timeout is webship-js's (45 s).
-const WAIT = { element: 10000, request: 20000, page: 30000, send: 40000 };
+const { ifShown } = webship;
+
+// The budgets of the waits: each is a ceiling, not a pause, and each comes from the configuration, never from a
+// time written here. `element` (what a step waits to see after an action), `request` and `page` (an answer of the
+// server, a page) are webship-js's waitBudget: WEBSHIP_WAIT_STEP / _PAGE, then worldParameters.timeouts.step / .page,
+// then 10 s / 30 s, kept below the step timeout (45 s). `send` (a mail sent, a campaign that runs) is
+// WEBSHIP_NEWSLETTER_SEND_WAIT, then worldParameters.newsletter.sendWait (seconds), then the page length. `refresh` (how
+// often a step that follows a running campaign opens its page again) is WEBSHIP_NEWSLETTER_REFRESH, then
+// worldParameters.newsletter.refresh (seconds), then webship-js's lookup length.
+const WAIT_KINDS = { element: 'step', request: 'page', page: 'page' };
+
+/** The pack's own setting (seconds) as ms, from its env var or worldParameters.newsletter; 0 when not set. */
+function setting(world, env, key) {
+  const settings = (world && world.parameters && world.parameters.newsletter) || {};
+  const seconds = Number(process.env[env]) || Number(settings[key]);
+  return seconds > 0 ? seconds * 1000 : 0;
+}
+
+/** The configured length (ms) of a wait of a kind ("element", "request", "page", "send", "refresh"). */
+function wait(world, kind = 'element') {
+  if (kind === 'send') return setting(world, 'WEBSHIP_NEWSLETTER_SEND_WAIT', 'sendWait') || webship.waitBudget(world, 'page');
+  if (kind === 'refresh') return setting(world, 'WEBSHIP_NEWSLETTER_REFRESH', 'refresh') || webship.waitBudget(world, 'lookup');
+  return webship.waitBudget(world, WAIT_KINDS[kind] || kind);
+}
+
+/**
+ * Deprecated: use wait(world, kind), which reads worldParameters too. Kept for 2.0.x: the lengths from the env vars
+ * and webship-js's defaults.
+ */
+const WAIT = {
+  get element() { return wait(undefined, 'element'); },
+  get request() { return wait(undefined, 'request'); },
+  get page() { return wait(undefined, 'page'); },
+  get send() { return wait(undefined, 'send'); },
+};
 
 // The pages of the admin, by the names its side menu gives them.
 const ADMIN_PAGES = {
@@ -68,15 +101,31 @@ function url(world, path) {
   return `${base(world)}${path && path.startsWith('/') ? path : `/${path || ''}`}`;
 }
 
-/** Wait until fn() gives a truthy value (polled every 100 ms within the budget); returns the last value. */
+/**
+ * Wait until fn() gives a truthy value, within the budget (ms; give wait(world, kind)), with webship-js's
+ * `eventually`. Returns that value, or undefined when it did not come in time: the step then fails with what it
+ * read, in its own words. (eventually reads errors of fn() as "not yet", so what it throws is the wait running out.)
+ */
 async function until(fn, budget = WAIT.element) {
-  const end = Date.now() + budget;
-  let value;
-  for (;;) {
-    try { value = await fn(); } catch (e) { value = undefined; }
-    if (value || Date.now() > end) return value;
-    await new Promise((r) => setTimeout(r, 100));
+  try {
+    return await webship.eventually(undefined, fn, (value) => Boolean(value), { timeout: budget });
+  } catch (e) {
+    return undefined;
   }
+}
+
+/**
+ * Click a located element with webship-js's `clickLocator`: the one visible match, Playwright's actionability, and a
+ * failure that says why the click could not happen (nothing matches, hidden, disabled, what is on top), with the page.
+ * Waits the step length (wait(world)).
+ */
+async function click(locator, world) {
+  await webship.clickLocator(locator.page(), locator, String(locator), { world, timeout: wait(world) });
+}
+
+/** Open an address with webship-js's gotoUrl (friendly errors for a refused connection or an unknown host). */
+async function gotoUrl(page, address) {
+  await webship.gotoUrl(page, address);
 }
 
 /** A text with its white space folded. */
@@ -111,14 +160,13 @@ function items(text) {
   return String(text || '').split(/\s*,\s*|\s+and\s+/).map((s) => s.trim()).filter(Boolean);
 }
 
-/** An account of the users registry (worldParameters.users), by its handle. */
+/**
+ * An account of the users registry (worldParameters.users), by its handle: webship-js's `resolveUser` (the
+ * WEBSHIP_USER_<HANDLE>_USERNAME / _PASSWORD env vars win; an unknown handle fails with the handles there are).
+ */
 function resolveUser(world, handle) {
-  const users = (world.parameters && world.parameters.users) || {};
-  const user = users[handle];
-  if (!user) {
-    throw friendly({ message: `No account "${handle}" in the users registry.`, hint: `worldParameters.users in cucumber.js lists ${quoted(Object.keys(users))}.` });
-  }
-  return { username: user.username || handle, password: user.password, email: user.email, name: user.name };
+  const user = webship.resolveUser(world, handle);
+  return { username: user.username, password: user.password, email: user.email, name: user.name };
 }
 
 /** Wait until the admin has drawn a page: its navigation bar, and no loading overlay showing. */
@@ -140,8 +188,8 @@ async function adminReady(page, budget = WAIT.page) {
 /** Open an address of the site and wait for its page (the admin, or a page of the server). */
 async function go(world, path) {
   const page = world.page;
-  await page.goto(url(world, path), { waitUntil: 'domcontentloaded' });
-  if (path.startsWith('/admin') && !path.startsWith('/admin/login')) await adminReady(page);
+  await webship.gotoUrl(page, url(world, path));
+  if (path.startsWith('/admin') && !path.startsWith('/admin/login')) await adminReady(page, wait(world, 'page'));
 }
 
 /** The admin page a step names: its menu name ("All lists", "User roles"), lower case ignored. */
@@ -153,7 +201,7 @@ function adminPath(name) {
 
 /** The heading of the admin page, without its count: "Lists (2)" is "Lists". */
 async function headingOf(page) {
-  const text = fold(await page.locator('h1').first().innerText().catch(() => ''));
+  const text = fold((await page.locator('h1').allInnerTexts())[0]);
   return { text: text.replace(/\s*\(\d+\)\s*$/, ''), count: (text.match(/\((\d+)\)\s*$/) || [])[1] };
 }
 
@@ -189,20 +237,20 @@ function modal(page) {
 }
 
 /** Wait for a modal with a heading, and return it. */
-async function openModal(page, heading) {
+async function openModal(page, heading, world) {
   const m = modal(page);
-  const ok = await until(async () => (await m.isVisible()) && (!heading || holds(await m.locator('h4').first().innerText(), heading)), WAIT.element);
+  const ok = await until(async () => (await m.isVisible()) && (!heading || holds((await m.locator('h4').allInnerTexts())[0], heading)), wait(world));
   if (!ok) throw failure(page, `No "${heading}" form opened.`, { hint: 'The button or link that opens it may be missing for this account (its role may not allow it).' });
   return m;
 }
 
 /** Answer the open question ("Are you sure?") with its "Ok" button; returns its text. */
-async function confirmDialog(page) {
+async function confirmDialog(page, world) {
   const d = page.locator('.dialog.modal.is-active').last();
-  if (!(await until(() => d.isVisible(), WAIT.element))) throw failure(page, 'No question ("Are you sure?") opened to confirm.', { hint: 'The link that asks it may be missing for this account.' });
-  const text = fold(await d.locator('.modal-card-body').innerText().catch(() => ''));
-  await d.getByRole('button', { name: exactly('Ok') }).click();
-  await until(async () => !(await d.isVisible().catch(() => false)), WAIT.element);
+  if (!(await until(() => d.isVisible(), wait(world)))) throw failure(page, 'No question ("Are you sure?") opened to confirm.', { hint: 'The link that asks it may be missing for this account.' });
+  const text = fold((await d.locator('.modal-card-body').allInnerTexts()).join(' '));
+  await click(d.getByRole('button', { name: exactly('Ok') }), world);
+  await until(async () => !(await d.isVisible().catch(() => false)), wait(world));
   return text;
 }
 
@@ -214,7 +262,7 @@ function field(container, label) {
 }
 
 /** Fill a field of a form by its label (text, select, switch or code editor). */
-async function setField(page, container, label, value) {
+async function setField(page, container, label, value, world) {
   const control = field(container, label);
   if (!(await control.count())) {
     throw failure(page, `The form has no field "${label}".`, { found: quoted(await container.locator('.field > label.label, .field > .field-label > label.label').allInnerTexts()), hint: 'A field is named by the label above it, as the form shows it.' });
@@ -227,9 +275,9 @@ async function setField(page, container, label, value) {
     await control.selectOption(option.value);
   } else if (tag === 'input:checkbox') {
     const on = /^(on|yes|true|checked|enabled)$/i.test(value);
-    if ((await control.isChecked()) !== on) await control.locator('xpath=..').locator('.check').click();
+    if ((await control.isChecked()) !== on) await click(control.locator('xpath=..').locator('.check'), world);
   } else if (tag === 'code') {
-    await control.click();
+    await click(control, world);
     await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.press('Delete');
     await page.keyboard.insertText(value);
@@ -239,15 +287,15 @@ async function setField(page, container, label, value) {
 }
 
 /** Choose an item in an autocomplete box (the lists of a subscriber, a campaign or an import). */
-async function choose(page, input, item) {
-  await input.click();
+async function choose(page, input, item, world) {
+  await click(input, world);
   await input.fill(fold(item));
   const option = page.locator('.autocomplete .dropdown-item').filter({ hasText: exactly(item) }).first();
-  if (!(await until(() => option.isVisible(), WAIT.element))) {
+  if (!(await until(() => option.isVisible(), wait(world)))) {
     const offered = await page.locator('.autocomplete .dropdown-item').allInnerTexts();
     throw failure(page, `"${item}" is not offered in the box.`, { found: quoted(offered), hint: 'The box offers the existing names that start like the text typed.' });
   }
-  await option.click();
+  await click(option, world);
 }
 
 /** The rows of the table whose cell of a column (its data-label) holds a name exactly, or as its link's text. */
@@ -266,11 +314,11 @@ async function columnTexts(page, column) {
 }
 
 /** Wait until the table shows a row with a name in a column (or shows none, with `absent`). */
-async function expectRow(page, column, name, absent) {
+async function expectRow(page, column, name, absent, world) {
   const ok = await until(async () => {
     const n = await rowsNamed(page, column, name).count();
     return absent ? n === 0 : n > 0;
-  }, WAIT.element);
+  }, wait(world));
   if (!ok) {
     throw failure(page, absent ? `The table still shows "${name}".` : `The table shows no "${name}".`, {
       found: quoted(await columnTexts(page, column)),
@@ -280,8 +328,8 @@ async function expectRow(page, column, name, absent) {
 }
 
 /** A row found by its name, or a failure that lists the names. */
-async function rowNamed(page, column, name) {
-  await expectRow(page, column, name, false);
+async function rowNamed(page, column, name, world) {
+  await expectRow(page, column, name, false, world);
   return rowsNamed(page, column, name).first();
 }
 
@@ -316,20 +364,20 @@ async function dropSession(world) {
 /** Fill in the login form with a username and a password and send it; asserts nothing. */
 async function submitLogin(world, username, password) {
   const page = world.page;
-  await page.goto(url(world, '/admin/login'), { waitUntil: 'domcontentloaded' });
+  await webship.gotoUrl(page, url(world, '/admin/login'));
   const form = page.locator('form[action="/admin/login"]');
-  if (!(await until(() => form.isVisible(), WAIT.page))) {
+  if (!(await until(() => form.isVisible(), wait(world, 'page')))) {
     throw failure(page, 'The site shows no login form.', { hint: 'A fresh install asks for its first administrator first; or the site is not running at the launch URL.' });
   }
   await form.getByLabel('Username').fill(username);
   await form.getByLabel('Password').fill(password);
-  await Promise.all([page.waitForLoadState('domcontentloaded'), form.getByRole('button', { name: exactly('Login') }).click()]);
-  await until(async () => !/\/admin\/login/.test(page.url()) || (await page.locator('.error').count()) > 0, WAIT.page);
+  await Promise.all([page.waitForLoadState('domcontentloaded'), click(form.getByRole('button', { name: exactly('Login') }), world)]);
+  await until(async () => !/\/admin\/login/.test(page.url()) || (await page.locator('.error').count()) > 0, wait(world, 'page'));
 }
 
-/** The refusal the login (or the first-run) form shows, or ''. */
+/** The refusal the login (or the first-run) form shows now, or '' (one read, no wait: a step polls it). */
 async function loginRefusal(page) {
-  return fold(await page.locator('form .error, p .error').first().innerText({ timeout: 500 }).catch(() => ''));
+  return fold((await page.locator('form .error, p .error').allInnerTexts())[0]);
 }
 
 /** Log in with an account of the users registry: through the form once in a run, after that by its session. */
@@ -367,12 +415,16 @@ async function menuNames(page) {
 
 module.exports = {
   WAIT,
+  wait,
   ADMIN_PAGES,
   failure,
   friendly,
   base,
   url,
   until,
+  click,
+  gotoUrl,
+  ifShown,
   fold,
   holds,
   same,

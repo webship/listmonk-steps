@@ -92,6 +92,13 @@ module.exports = {
       // (.github/scripts/build-ddev-site.sh, or the Webship Workspace's builder) and a feature never makes or deletes
       // one. administrator: the first account, with every permission; editor: the role "Webship editor" (lists,
       // subscribers, campaigns, templates, no settings and no users); viewer: the role "Webship viewer" (reads only).
+      // The ceilings of the waits, in ms (webship-js's waitBudget; WEBSHIP_WAIT_LOOKUP, _STEP and _PAGE win): step for
+      // what a step waits to see, page for a page or an answer of the server.
+      timeouts: { lookup: 5000, step: 10000, page: 30000 },
+      // The pack's own lengths, in seconds: sendWait for a mail sent or a campaign that runs
+      // (WEBSHIP_NEWSLETTER_SEND_WAIT), refresh for how often a running campaign's page is opened again
+      // (WEBSHIP_NEWSLETTER_REFRESH).
+      newsletter: { sendWait: 40, refresh: 3 },
       users: {
         administrator: { username: 'administrator', password, email: 'administrator@example.com', name: 'Administrator', isAdmin: true },
         editor: { username: 'editor', password, email: 'editor@example.com', name: 'Editor' },

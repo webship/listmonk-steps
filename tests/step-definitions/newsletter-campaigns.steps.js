@@ -22,13 +22,13 @@ async function onTemplates(world) {
 /** Open a campaign's own page from the campaigns page, unless it is open. */
 async function openCampaign(world, name) {
   const page = world.page;
-  if (/\/admin\/campaigns\/\d+/.test(page.url()) && h.same(await page.locator('h4').first().innerText().catch(() => ''), name)) return;
+  if (/\/admin\/campaigns\/\d+/.test(page.url()) && h.same((await page.locator('h4').allInnerTexts())[0], name)) return;
   await onCampaigns(world);
-  const row = await h.rowNamed(page, 'Name', name);
-  await row.locator('td[data-label=Name] a').first().click();
-  await page.waitForURL(/\/admin\/campaigns\/\d+/, { timeout: h.WAIT.page });
+  const row = await h.rowNamed(page, 'Name', name, world);
+  await h.click(row.locator('td[data-label=Name] a').first(), world);
+  await page.waitForURL(/\/admin\/campaigns\/\d+/, { timeout: h.wait(world, 'page') });
   await h.adminReady(page);
-  await h.until(async () => h.same(await page.locator('h4').first().innerText().catch(() => ''), name), h.WAIT.element);
+  await h.until(async () => h.same((await page.locator('h4').allInnerTexts())[0], name), h.wait(world));
 }
 
 /** The campaign that is open (the one the last steps made or opened). */
@@ -39,30 +39,30 @@ async function currentCampaign(world) {
 }
 
 /** Open a tab of the campaign's page (Campaign, Content, Attributes, Archive). */
-async function campaignTab(page, name) {
+async function campaignTab(page, name, world) {
   const tab = page.getByRole('tab', { name: new RegExp(`${name}\\s*$`) });
-  await tab.click();
-  await h.until(async () => (await tab.getAttribute('aria-selected')) === 'true', h.WAIT.element);
+  await h.click(tab, world);
+  await h.until(async () => (await tab.getAttribute('aria-selected')) === 'true', h.wait(world));
   return page.getByRole('tabpanel', { name: new RegExp(`${name}\\s*$`) });
 }
 
 /** Save the campaign that is open ("Save changes"), and wait for the site's answer. */
-async function saveCampaign(page) {
-  const answer = page.waitForResponse((r) => /\/api\/campaigns\/\d+$/.test(r.url()) && r.request().method() === 'PUT', { timeout: h.WAIT.request }).catch(() => null);
-  await page.getByRole('button', { name: /Save changes/ }).click();
+async function saveCampaign(page, world) {
+  const answer = page.waitForResponse((r) => /\/api\/campaigns\/\d+$/.test(r.url()) && r.request().method() === 'PUT', { timeout: h.wait(world, 'request') }).catch(() => null);
+  await h.click(page.getByRole('button', { name: /Save changes/ }), world);
   const res = await answer;
   if (!res || !res.ok()) throw h.failure(page, 'The campaign was not saved.', { found: res ? `HTTP ${res.status()}` : 'no answer', hint: 'A red message at the top of the page names the field it refused.' });
 }
 
 /** Change the state of the open campaign with a button of its page ("Start campaign", …) and the "Ok" of its question. */
-async function changeState(page, button) {
+async function changeState(page, button, world) {
   const b = page.getByRole('button', { name: new RegExp(button) });
-  if (!(await h.until(() => b.isVisible(), h.WAIT.element))) {
+  if (!(await h.until(() => b.isVisible(), h.wait(world)))) {
     throw h.failure(page, `The campaign's page has no "${button}" button.`, { found: h.quoted(await page.locator('.buttons button, header button').allInnerTexts()), hint: 'A campaign offers "Schedule campaign" once its "Send later" date is saved, "Unschedule" once scheduled, "Start campaign" otherwise.' });
   }
-  await b.click();
-  const answer = page.waitForResponse((r) => /\/api\/campaigns\/\d+\/status$/.test(r.url()), { timeout: h.WAIT.request }).catch(() => null);
-  await h.confirmDialog(page);
+  await h.click(b, world);
+  const answer = page.waitForResponse((r) => /\/api\/campaigns\/\d+\/status$/.test(r.url()), { timeout: h.wait(world, 'request') }).catch(() => null);
+  await h.confirmDialog(page, world);
   const res = await answer;
   if (!res || !res.ok()) throw h.failure(page, `"${button}" was refused.`, { found: res ? `HTTP ${res.status()} ${await res.text().catch(() => '')}` : 'no answer', hint: 'A red message at the top of the page says why.' });
 }
@@ -82,12 +82,12 @@ When(/^(?:I|we) create the campaign "([^"]*)" with the subject "([^"]*)" for the
   await h.go(this, '/admin/campaigns/new');
   await page.locator('input[name=name]').fill(name);
   await page.locator('input[name=subject]').fill(subject);
-  await h.choose(page, page.getByRole('textbox', { name: 'Lists to send to' }).first(), list);
-  const answer = page.waitForResponse((r) => /\/api\/campaigns$/.test(r.url()) && r.request().method() === 'POST', { timeout: h.WAIT.request }).catch(() => null);
-  await page.getByRole('button', { name: h.exactly('Continue') }).click();
+  await h.choose(page, page.getByRole('textbox', { name: 'Lists to send to' }).first(), list, this);
+  const answer = page.waitForResponse((r) => /\/api\/campaigns$/.test(r.url()) && r.request().method() === 'POST', { timeout: h.wait(this, 'request') }).catch(() => null);
+  await h.click(page.getByRole('button', { name: h.exactly('Continue') }), this);
   const res = await answer;
   if (!res || !res.ok()) throw h.failure(page, `The campaign "${name}" was not made.`, { found: res ? `HTTP ${res.status()} ${await res.text().catch(() => '')}` : 'no answer', hint: 'A red message at the top of the page names the field it refused.' });
-  await page.waitForURL(/\/admin\/campaigns\/\d+/, { timeout: h.WAIT.page });
+  await page.waitForURL(/\/admin\/campaigns\/\d+/, { timeout: h.wait(this, 'page') });
   await h.adminReady(page);
 });
 
@@ -117,20 +117,20 @@ When(/^(?:I|we) open the campaign "([^"]*)"$/, async function (name) {
 When(/^(?:I|we) write the campaign content "([^"]*)"$/, async function (text) {
   const page = this.page;
   await currentCampaign(this);
-  const panel = await campaignTab(page, 'Content');
+  const panel = await campaignTab(page, 'Content', this);
   const format = h.field(panel, 'Format');
   if ((await format.inputValue()) !== 'markdown') {
     await format.selectOption('markdown');
     const dialog = page.locator('.dialog.modal.is-active');
-    if (await h.until(() => dialog.isVisible(), 1500)) await h.confirmDialog(page);
+    await h.ifShown(dialog, this, () => h.confirmDialog(page, this));
   }
   const editor = panel.locator('.cm-content').first();
-  await h.until(() => editor.isVisible(), h.WAIT.element);
-  await editor.click();
+  await h.until(() => editor.isVisible(), h.wait(this));
+  await h.click(editor, this);
   await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.press('Delete');
   await page.keyboard.insertText(text.replace(/\\n/g, '\n'));
-  await saveCampaign(page);
+  await saveCampaign(page, this);
 });
 
 /**
@@ -145,9 +145,9 @@ When(/^(?:I|we) write the campaign content "([^"]*)"$/, async function (text) {
 When(/^(?:I|we) choose the template "([^"]*)" for the campaign$/, async function (template) {
   const page = this.page;
   await currentCampaign(this);
-  const panel = await campaignTab(page, 'Content');
-  await h.setField(page, panel, 'Template', template);
-  await saveCampaign(page);
+  const panel = await campaignTab(page, 'Content', this);
+  await h.setField(page, panel, 'Template', template, this);
+  await saveCampaign(page, this);
 });
 
 /**
@@ -164,15 +164,15 @@ When(/^(?:I|we) preview the (?:campaign|template "([^"]*)")$/, async function (t
   const page = this.page;
   if (template) {
     await onTemplates(this);
-    const row = await h.rowNamed(page, 'Name', template);
-    await row.getByRole('link', { name: h.exactly('Preview') }).click();
+    const row = await h.rowNamed(page, 'Name', template, this);
+    await h.click(row.getByRole('link', { name: h.exactly('Preview') }), this);
   } else {
     await currentCampaign(this);
-    const panel = await campaignTab(page, 'Content');
-    await panel.getByRole('button', { name: /Preview/ }).click();
+    const panel = await campaignTab(page, 'Content', this);
+    await h.click(panel.getByRole('button', { name: /Preview/ }), this);
   }
-  const m = await h.openModal(page, '');
-  await h.until(async () => h.fold(await m.frameLocator('iframe').locator('body').innerText().catch(() => '')).length > 0, h.WAIT.request);
+  const m = await h.openModal(page, '', this);
+  await h.until(async () => h.fold((await m.frameLocator('iframe').locator('body').allInnerTexts()).join(' ')).length > 0, h.wait(this, 'request'));
 });
 
 /**
@@ -192,7 +192,7 @@ Then(/^the mail preview should( not)? show "([^"]*)"$/, async function (not, tex
   const m = h.modal(page);
   if (!(await m.isVisible().catch(() => false))) throw h.failure(page, 'No preview is open.', { hint: 'Open it first: When I preview the campaign' });
   const read = async () => h.fold(await m.frameLocator('iframe').locator('body').innerText().catch(() => ''));
-  const ok = await h.until(async () => h.holds(await read(), text) !== Boolean(not), h.WAIT.element);
+  const ok = await h.until(async () => h.holds(await read(), text) !== Boolean(not), h.wait(this));
   if (!ok) throw h.failure(page, `The preview ${not ? 'shows' : 'does not show'} "${text}".`, { found: (await read()).slice(0, 300), hint: 'The preview renders the mail for a made-up subscriber ("Demo Subscriber"); open it first: When I preview the campaign' });
 });
 
@@ -208,8 +208,8 @@ Then(/^the mail preview should( not)? show "([^"]*)"$/, async function (not, tex
 When(/^(?:I |we )*close the mail preview$/, async function () {
   const page = this.page;
   const m = h.modal(page);
-  await m.getByRole('button', { name: h.exactly('Close') }).click();
-  await h.until(async () => !(await m.isVisible().catch(() => false)), h.WAIT.element);
+  await h.click(m.getByRole('button', { name: h.exactly('Close') }), this);
+  await h.until(async () => !(await m.isVisible().catch(() => false)), h.wait(this));
 });
 
 /**
@@ -225,13 +225,17 @@ When(/^(?:I |we )*close the mail preview$/, async function () {
 When(/^(?:I|we) send a test of the campaign to "([^"]*)"$/, async function (to) {
   const page = this.page;
   await currentCampaign(this);
-  const panel = await campaignTab(page, 'Campaign');
+  const panel = await campaignTab(page, 'Campaign', this);
   const box = panel.getByPlaceholder('E-mails');
   const chips = panel.locator('.taginput-container .tag .delete');
-  while (await chips.count()) await chips.first().click();
+  // The addresses of an earlier test, removed one by one: each click waits until that chip has gone.
+  for (let left = await chips.count(); left > 0; left -= 1) {
+    await h.click(chips.first(), this);
+    await h.until(async () => (await chips.count()) < left, h.wait(this));
+  }
   for (const address of h.items(to)) { await box.fill(address); await box.press('Enter'); }
-  const answer = page.waitForResponse((r) => /\/api\/campaigns\/\d+\/test$/.test(r.url()), { timeout: h.WAIT.send }).catch(() => null);
-  await panel.getByRole('button', { name: /Send\s*$/ }).click();
+  const answer = page.waitForResponse((r) => /\/api\/campaigns\/\d+\/test$/.test(r.url()), { timeout: h.wait(this, 'send') }).catch(() => null);
+  await h.click(panel.getByRole('button', { name: /Send\s*$/ }), this);
   await answer;
 });
 
@@ -248,17 +252,17 @@ When(/^(?:I|we) send a test of the campaign to "([^"]*)"$/, async function (to) 
 When(/^(?:I|we) schedule the campaign for "(\d{4}-\d{2}-\d{2} \d{2}:\d{2})"$/, async function (when) {
   const page = this.page;
   await currentCampaign(this);
-  const panel = await campaignTab(page, 'Campaign');
+  const panel = await campaignTab(page, 'Campaign', this);
   const later = panel.locator('[data-cy=btn-send-later] input[type=checkbox]');
-  if (!(await later.isChecked())) await panel.locator('[data-cy=btn-send-later] .switch .check').click();
+  if (!(await later.isChecked())) await h.click(panel.locator('[data-cy=btn-send-later] .switch .check'), this);
   const date = page.locator('[data-cy=send_at] input').first();
-  await h.until(() => date.isVisible(), h.WAIT.element);
-  await date.click();
+  await h.until(() => date.isVisible(), h.wait(this));
+  await h.click(date, this);
   await date.fill(when);
   await page.keyboard.press('Escape');
-  await page.locator('h4').first().click();
-  await saveCampaign(page);
-  await changeState(page, 'Schedule campaign');
+  await h.click(page.locator('h4').first(), this);
+  await saveCampaign(page, this);
+  await changeState(page, 'Schedule campaign', this);
 });
 
 /**
@@ -274,13 +278,13 @@ When(/^(?:I|we) schedule the campaign for "(\d{4}-\d{2}-\d{2} \d{2}:\d{2})"$/, a
 When(/^(?:I|we) unschedule the campaign "([^"]*)"$/, async function (name) {
   const page = this.page;
   await openCampaign(this, name);
-  await changeState(page, 'Unschedule');
-  await h.until(async () => page.getByRole('button', { name: /Schedule campaign|Start campaign/ }).isVisible(), h.WAIT.element);
-  const panel = await campaignTab(page, 'Campaign');
+  await changeState(page, 'Unschedule', this);
+  await h.until(async () => page.getByRole('button', { name: /Schedule campaign|Start campaign/ }).isVisible(), h.wait(this));
+  const panel = await campaignTab(page, 'Campaign', this);
   const later = panel.locator('[data-cy=btn-send-later] input[type=checkbox]');
   if (await later.isChecked()) {
-    await panel.locator('[data-cy=btn-send-later] .switch .check').click();
-    await saveCampaign(page);
+    await h.click(panel.locator('[data-cy=btn-send-later] .switch .check'), this);
+    await saveCampaign(page, this);
   }
 });
 
@@ -295,14 +299,14 @@ When(/^(?:I|we) unschedule the campaign "([^"]*)"$/, async function (name) {
  */
 When(/^(?:I|we) start the campaign "([^"]*)"$/, async function (name) {
   await openCampaign(this, name);
-  await changeState(this.page, 'Start campaign');
+  await changeState(this.page, 'Start campaign', this);
 });
 
 /** The state and the numbers of a campaign, read in its row of the campaigns page. */
 async function campaignRow(world, name) {
   const page = world.page;
   await onCampaigns(world);
-  const row = await h.rowNamed(page, 'Name', name);
+  const row = await h.rowNamed(page, 'Name', name, world);
   return {
     row,
     state: async () => h.fold(await row.locator('td[data-label=Status] .tag').first().innerText().catch(() => '')),
@@ -336,9 +340,9 @@ Then(/^the campaign "([^"]*)" should be (draft|scheduled|running|paused|finished
   let last = Date.now();
   const ok = await h.until(async () => {
     if (h.same(await c.state(), state)) return true;
-    if (Date.now() - last > 3000) { last = Date.now(); await h.go(this, '/admin/campaigns'); c = await campaignRow(this, name); }
+    if (Date.now() - last > h.wait(this, 'refresh')) { last = Date.now(); await h.go(this, '/admin/campaigns'); c = await campaignRow(this, name); }
     return false;
-  }, h.WAIT.send);
+  }, h.wait(this, 'send'));
   if (!ok) throw h.failure(this.page, `The campaign "${name}" is "${await c.state()}", not "${state}".`, { hint: 'A started campaign runs until every subscriber of its lists has it; a scheduled one waits for its date.' });
 });
 
@@ -360,9 +364,9 @@ Then(/^the "(Views|Clicks|Sent|Bounces)" count of the campaign "([^"]*)" should 
   let last = Date.now();
   const ok = await h.until(async () => {
     if (h.fold(await c.stat(label)) === h.fold(value)) return true;
-    if (Date.now() - last > 3000) { last = Date.now(); await h.go(this, '/admin/campaigns'); c = await campaignRow(this, name); }
+    if (Date.now() - last > h.wait(this, 'refresh')) { last = Date.now(); await h.go(this, '/admin/campaigns'); c = await campaignRow(this, name); }
     return false;
-  }, h.WAIT.send);
+  }, h.wait(this, 'send'));
   if (!ok) throw h.failure(this.page, `The "${label}" count of the campaign "${name}" is "${await c.stat(label)}", not "${value}".`, { hint: 'The numbers are in the Stats column of its row; "Sent" counts up while the campaign runs.' });
 });
 
@@ -377,7 +381,7 @@ Then(/^the "(Views|Clicks|Sent|Bounces)" count of the campaign "([^"]*)" should 
  */
 Then(/^the list of campaigns should( not)? show "([^"]*)"$/, async function (not, name) {
   await onCampaigns(this);
-  await h.expectRow(this.page, 'Name', name, Boolean(not));
+  await h.expectRow(this.page, 'Name', name, Boolean(not), this);
 });
 
 /**
@@ -392,10 +396,10 @@ Then(/^the list of campaigns should( not)? show "([^"]*)"$/, async function (not
 When(/^(?:I|we) delete the campaign "([^"]*)"$/, async function (name) {
   const page = this.page;
   await h.go(this, '/admin/campaigns');
-  const row = await h.rowNamed(page, 'Name', name);
-  await row.getByRole('link', { name: h.exactly('Delete') }).click();
-  const answer = page.waitForResponse((r) => /\/api\/campaigns\/\d+$/.test(r.url()) && r.request().method() === 'DELETE', { timeout: h.WAIT.request }).catch(() => null);
-  await h.confirmDialog(page);
+  const row = await h.rowNamed(page, 'Name', name, this);
+  await h.click(row.getByRole('link', { name: h.exactly('Delete') }), this);
+  const answer = page.waitForResponse((r) => /\/api\/campaigns\/\d+$/.test(r.url()) && r.request().method() === 'DELETE', { timeout: h.wait(this, 'request') }).catch(() => null);
+  await h.confirmDialog(page, this);
   await answer;
 });
 
@@ -427,21 +431,21 @@ When(/^(?:I|we) delete the campaign "([^"]*)"$/, async function (name) {
 When(/^(?:I|we) create the (campaign|transactional) template "([^"]*)" with the HTML:$/, async function (kind, name, html) {
   const page = this.page;
   await onTemplates(this);
-  await page.locator('[data-cy=btn-new]').first().click().catch(async () => page.getByRole('button', { name: /New/ }).first().click());
-  const m = await h.openModal(page, 'New template');
+  await h.click(page.locator('[data-cy=btn-new]').or(page.getByRole('button', { name: /New/ })).first(), this);
+  const m = await h.openModal(page, 'New template', this);
   await m.getByRole('textbox', { name: 'Name' }).fill(name);
-  await h.setField(page, m, 'Type', kind === 'campaign' ? 'Campaign / HTML' : 'Transactional');
+  await h.setField(page, m, 'Type', kind === 'campaign' ? 'Campaign / HTML' : 'Transactional', this);
   if (kind === 'transactional') {
     const subject = m.locator('input[name=subject]');
     if (await subject.count()) await subject.fill(name);
   }
   const editor = m.locator('.cm-content').first();
-  await editor.click();
+  await h.click(editor, this);
   await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.press('Delete');
   await page.keyboard.insertText(html);
-  const answer = page.waitForResponse((r) => /\/api\/templates$/.test(r.url()) && r.request().method() === 'POST', { timeout: h.WAIT.request }).catch(() => null);
-  await m.getByRole('button', { name: h.exactly('Save') }).click();
+  const answer = page.waitForResponse((r) => /\/api\/templates$/.test(r.url()) && r.request().method() === 'POST', { timeout: h.wait(this, 'request') }).catch(() => null);
+  await h.click(m.getByRole('button', { name: h.exactly('Save') }), this);
   await answer;
 });
 
@@ -456,7 +460,7 @@ When(/^(?:I|we) create the (campaign|transactional) template "([^"]*)" with the 
  */
 Then(/^the list of templates should( not)? show "([^"]*)"$/, async function (not, name) {
   await onTemplates(this);
-  await h.expectRow(this.page, 'Name', name, Boolean(not));
+  await h.expectRow(this.page, 'Name', name, Boolean(not), this);
 });
 
 /**
@@ -473,7 +477,7 @@ Then(/^the list of templates should( not)? show "([^"]*)"$/, async function (not
  */
 Then(/^the template "([^"]*)" should be of the type "([^"]*)"$/, async function (name, type) {
   await onTemplates(this);
-  const row = await h.rowNamed(this.page, 'Name', name);
+  const row = await h.rowNamed(this.page, 'Name', name, this);
   const got = h.fold(await row.locator('td[data-label=Type]').innerText());
   if (!h.same(got, type)) throw h.failure(this.page, `The template "${name}" is of the type "${got}", not "${type}".`, { hint: 'The Type column of its row shows it.' });
 });
@@ -490,12 +494,12 @@ Then(/^the template "([^"]*)" should be of the type "([^"]*)"$/, async function 
 When(/^(?:I|we) make the template "([^"]*)" the default$/, async function (name) {
   const page = this.page;
   await onTemplates(this);
-  const row = await h.rowNamed(page, 'Name', name);
+  const row = await h.rowNamed(page, 'Name', name, this);
   const link = row.getByRole('link', { name: h.exactly('Set default') });
   if (!(await link.count())) return; // It is the default already: its row offers no "Set default".
-  await link.click();
-  const answer = page.waitForResponse((r) => /\/api\/templates\/\d+\/default$/.test(r.url()), { timeout: h.WAIT.request }).catch(() => null);
-  await h.confirmDialog(page);
+  await h.click(link, this);
+  const answer = page.waitForResponse((r) => /\/api\/templates\/\d+\/default$/.test(r.url()), { timeout: h.wait(this, 'request') }).catch(() => null);
+  await h.confirmDialog(page, this);
   await answer;
   await h.adminReady(page);
 });
@@ -515,9 +519,9 @@ When(/^(?:I|we) make the template "([^"]*)" the default$/, async function (name)
 Then(/^the template "([^"]*)" should( not)? be the default$/, async function (name, not) {
   const page = this.page;
   await onTemplates(this);
-  const row = await h.rowNamed(page, 'Name', name);
+  const row = await h.rowNamed(page, 'Name', name, this);
   const read = async () => (await row.locator('td[data-label=Name] .tag').allInnerTexts()).some((t) => h.same(t, 'Default'));
-  const ok = await h.until(async () => (await read()) !== Boolean(not), h.WAIT.element);
+  const ok = await h.until(async () => (await read()) !== Boolean(not), h.wait(this));
   if (!ok) throw h.failure(page, `The template "${name}" is ${not ? '' : 'not '}the default.`, { hint: 'The default template\'s row carries the mark "Default" beside its name.' });
 });
 
@@ -533,11 +537,11 @@ Then(/^the template "([^"]*)" should( not)? be the default$/, async function (na
 When(/^(?:I|we) delete the template "([^"]*)"$/, async function (name) {
   const page = this.page;
   await onTemplates(this);
-  const row = await h.rowNamed(page, 'Name', name);
+  const row = await h.rowNamed(page, 'Name', name, this);
   const del = row.getByRole('link', { name: h.exactly('Delete') });
   if (!(await del.count())) throw h.failure(page, `The template "${name}" offers no "Delete".`, { hint: 'The default template cannot be deleted: make another one the default first.' });
-  await del.click();
-  const answer = page.waitForResponse((r) => /\/api\/templates\/\d+$/.test(r.url()) && r.request().method() === 'DELETE', { timeout: h.WAIT.request }).catch(() => null);
-  await h.confirmDialog(page);
+  await h.click(del, this);
+  const answer = page.waitForResponse((r) => /\/api\/templates\/\d+$/.test(r.url()) && r.request().method() === 'DELETE', { timeout: h.wait(this, 'request') }).catch(() => null);
+  await h.confirmDialog(page, this);
   await answer;
 });

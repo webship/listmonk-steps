@@ -21,7 +21,7 @@ async function search(world, text) {
   await onSubscribers(world);
   const box = page.locator('[data-cy=search]');
   if ((await box.inputValue()) === text) return;
-  const answer = page.waitForResponse((r) => /\/api\/subscribers\?/.test(r.url()) && r.request().method() === 'GET', { timeout: h.WAIT.request }).catch(() => null);
+  const answer = page.waitForResponse((r) => /\/api\/subscribers\?/.test(r.url()) && r.request().method() === 'GET', { timeout: h.wait(world, 'request') }).catch(() => null);
   await box.fill(text);
   await box.press('Enter');
   await answer;
@@ -31,7 +31,7 @@ async function search(world, text) {
 /** The row of a subscriber, by its email address (searched for first). */
 async function subscriberRow(world, email) {
   await search(world, email);
-  return h.rowNamed(world.page, 'E-mail', email);
+  return h.rowNamed(world.page, 'E-mail', email, world);
 }
 
 /**
@@ -60,19 +60,19 @@ When(/^(?:I|we) add the subscriber "([^"]*)" with:$/, async function (email, tab
   const page = this.page;
   const data = Object.fromEntries(table.raw().map(([k, v]) => [h.fold(k).toLowerCase(), v]));
   await onSubscribers(this);
-  await page.locator('[data-cy=btn-new]').first().click();
-  const m = await h.openModal(page, 'New subscriber');
+  await h.click(page.locator('[data-cy=btn-new]').first(), this);
+  const m = await h.openModal(page, 'New subscriber', this);
   await m.getByRole('textbox', { name: 'E-mail' }).fill(email);
   if (data.name !== undefined) await m.getByRole('textbox', { name: 'Name' }).fill(data.name);
-  if (data.status) await h.setField(page, m, 'Status', data.status);
-  for (const list of h.items(data.lists)) await h.choose(page, m.getByRole('textbox', { name: 'Lists to subscribe to' }), list);
+  if (data.status) await h.setField(page, m, 'Status', data.status, this);
+  for (const list of h.items(data.lists)) await h.choose(page, m.getByRole('textbox', { name: 'Lists to subscribe to' }), list, this);
   if (/^(yes|on|true)$/i.test(data.preconfirm || '')) {
     const box = m.getByRole('checkbox', { name: 'Preconfirm subscriptions' });
-    if (!(await box.isChecked())) await box.locator('xpath=..').locator('.check').click();
+    if (!(await box.isChecked())) await h.click(box.locator('xpath=..').locator('.check'), this);
   }
   if (data.attributes) await m.locator('textarea[name=attribs]').fill(data.attributes);
-  const answer = page.waitForResponse((r) => /\/api\/subscribers$/.test(r.url()) && r.request().method() === 'POST', { timeout: h.WAIT.request }).catch(() => null);
-  await m.getByRole('button', { name: h.exactly('Save') }).click();
+  const answer = page.waitForResponse((r) => /\/api\/subscribers$/.test(r.url()) && r.request().method() === 'POST', { timeout: h.wait(this, 'request') }).catch(() => null);
+  await h.click(m.getByRole('button', { name: h.exactly('Save') }), this);
   await answer;
 });
 
@@ -89,8 +89,8 @@ When(/^(?:I |we )*close the form without saving$/, async function () {
   const page = this.page;
   const m = h.modal(page);
   if (!(await m.isVisible().catch(() => false))) throw h.failure(page, 'No form is open to close.', { hint: 'The form may have been saved and closed already.' });
-  await m.getByRole('button', { name: h.exactly('Close') }).click();
-  await h.until(async () => !(await m.isVisible().catch(() => false)), h.WAIT.element);
+  await h.click(m.getByRole('button', { name: h.exactly('Close') }), this);
+  await h.until(async () => !(await m.isVisible().catch(() => false)), h.wait(this));
 });
 
 /**
@@ -118,7 +118,7 @@ When(/^(?:I|we) search the subscribers for "([^"]*)"$/, async function (text) {
  */
 Then(/^the list of subscribers should( not)? show "([^"]*)"$/, async function (not, email) {
   await onSubscribers(this);
-  await h.expectRow(this.page, 'E-mail', email, Boolean(not));
+  await h.expectRow(this.page, 'E-mail', email, Boolean(not), this);
 });
 
 /**
@@ -144,7 +144,7 @@ Then(/^the subscriber "([^"]*)" should (?:be (unconfirmed|confirmed|unsubscribed
   const ok = await h.until(async () => {
     const tag = (await read()).find((t) => h.same(t.list, list));
     return not ? !tag : tag && tag.state === state;
-  }, h.WAIT.element);
+  }, h.wait(this));
   if (!ok) {
     const tag = (await read()).find((t) => h.same(t.list, list));
     const message = not ? `The subscriber "${email}" is on the list "${list}" (${tag && tag.state}).`
@@ -168,10 +168,10 @@ Then(/^the subscriber "([^"]*)" should (?:be (unconfirmed|confirmed|unsubscribed
 Then(/^the subscriber "([^"]*)" should have the attribute "([^"]*)" set to "([^"]*)"$/, async function (email, key, value) {
   const page = this.page;
   const row = await subscriberRow(this, email);
-  await row.locator('[data-cy=btn-edit]').click();
-  const m = await h.openModal(page, '');
-  const text = await h.until(async () => m.locator('textarea[name=attribs]').inputValue(), h.WAIT.element);
-  await m.getByRole('button', { name: h.exactly('Close') }).click();
+  await h.click(row.locator('[data-cy=btn-edit]'), this);
+  const m = await h.openModal(page, '', this);
+  const text = await h.until(async () => m.locator('textarea[name=attribs]').evaluateAll((boxes) => (boxes[0] ? boxes[0].value : '')), h.wait(this));
+  await h.click(m.getByRole('button', { name: h.exactly('Close') }), this);
   let attribs = {};
   try { attribs = JSON.parse(text || '{}'); } catch (e) { throw h.failure(page, `The attributes of "${email}" are no JSON map: ${text}`); }
   const got = attribs[key];
@@ -192,11 +192,11 @@ Then(/^the subscriber "([^"]*)" should have the attribute "([^"]*)" set to "([^"
 When(/^(?:I|we) blocklist the subscriber "([^"]*)"$/, async function (email) {
   const page = this.page;
   const row = await subscriberRow(this, email);
-  await row.locator('[data-cy=btn-edit]').click();
-  const m = await h.openModal(page, '');
+  await h.click(row.locator('[data-cy=btn-edit]'), this);
+  const m = await h.openModal(page, '', this);
   await m.locator('select[name=status]').selectOption('blocklisted');
-  const answer = page.waitForResponse((r) => /\/api\/subscribers\/\d+$/.test(r.url()) && r.request().method() === 'PUT', { timeout: h.WAIT.request }).catch(() => null);
-  await m.getByRole('button', { name: h.exactly('Save') }).click();
+  const answer = page.waitForResponse((r) => /\/api\/subscribers\/\d+$/.test(r.url()) && r.request().method() === 'PUT', { timeout: h.wait(this, 'request') }).catch(() => null);
+  await h.click(m.getByRole('button', { name: h.exactly('Save') }), this);
   await answer;
 });
 
@@ -215,7 +215,7 @@ When(/^(?:I|we) blocklist the subscriber "([^"]*)"$/, async function (email) {
 Then(/^the subscriber "([^"]*)" should( not)? be blocklisted$/, async function (email, not) {
   const page = this.page;
   const row = await subscriberRow(this, email);
-  const ok = await h.until(async () => ((await row.locator('[data-cy=blocklisted]').count()) > 0) !== Boolean(not), h.WAIT.element);
+  const ok = await h.until(async () => ((await row.locator('[data-cy=blocklisted]').count()) > 0) !== Boolean(not), h.wait(this));
   if (!ok) throw h.failure(page, `The subscriber "${email}" is ${not ? '' : 'not '}blocklisted.`, { hint: 'A blocklisted subscriber\'s row carries the mark "Blocklisted" beside its address.' });
 });
 
@@ -231,9 +231,9 @@ Then(/^the subscriber "([^"]*)" should( not)? be blocklisted$/, async function (
 When(/^(?:I|we) delete the subscriber "([^"]*)"$/, async function (email) {
   const page = this.page;
   const row = await subscriberRow(this, email);
-  await row.locator('[data-cy=btn-delete]').click();
-  const answer = page.waitForResponse((r) => /\/api\/subscribers\/\d+$/.test(r.url()) && r.request().method() === 'DELETE', { timeout: h.WAIT.request }).catch(() => null);
-  await h.confirmDialog(page);
+  await h.click(row.locator('[data-cy=btn-delete]'), this);
+  const answer = page.waitForResponse((r) => /\/api\/subscribers\/\d+$/.test(r.url()) && r.request().method() === 'DELETE', { timeout: h.wait(this, 'request') }).catch(() => null);
+  await h.confirmDialog(page, this);
   await answer;
 });
 
@@ -254,11 +254,11 @@ When(/^(?:I|we) delete the subscribers found for "([^"]*)"$/, async function (te
   if (!text.trim()) throw h.friendly({ message: 'The search to delete by is empty: it would delete every subscriber.', hint: 'Give a text that only the subscribers of the scenario have, such as "webship-import".' });
   await search(this, text);
   const rows = page.locator('tbody td[data-label="E-mail"]');
-  if (!(await h.until(async () => (await rows.count()) > 0, h.WAIT.element))) throw h.failure(page, `The search for "${text}" found no subscriber to delete.`, { hint: 'The search looks in the email addresses and the names.' });
-  await page.locator('thead th.checkbox-cell .check').click();
-  await page.locator('[data-cy=btn-delete-subscribers]').click();
-  const answer = page.waitForResponse((r) => /\/api\/subscribers(\?|\/query)/.test(r.url()) && r.request().method() === 'DELETE', { timeout: h.WAIT.request }).catch(() => null);
-  await h.confirmDialog(page);
+  if (!(await h.until(async () => (await rows.count()) > 0, h.wait(this)))) throw h.failure(page, `The search for "${text}" found no subscriber to delete.`, { hint: 'The search looks in the email addresses and the names.' });
+  await h.click(page.locator('thead th.checkbox-cell .check'), this);
+  await h.click(page.locator('[data-cy=btn-delete-subscribers]'), this);
+  const answer = page.waitForResponse((r) => /\/api\/subscribers(\?|\/query)/.test(r.url()) && r.request().method() === 'DELETE', { timeout: h.wait(this, 'request') }).catch(() => null);
+  await h.confirmDialog(page, this);
   await answer;
 });
 
@@ -286,22 +286,22 @@ When(/^(?:I|we) import the subscribers of "([^"]*)" into the list "([^"]*)"(?: a
   // result on the page until "Done"; then the form shows.
   const done = page.locator('section.wrap.status').getByRole('button', { name: /Done\s*$/ });
   const upload = page.getByRole('button', { name: /Upload\s*$/ });
-  const shown = await h.until(async () => ((await done.isVisible().catch(() => false)) ? 'done' : ((await upload.isVisible().catch(() => false)) ? 'form' : '')), h.WAIT.page);
+  const shown = await h.until(async () => ((await done.isVisible().catch(() => false)) ? 'done' : ((await upload.isVisible().catch(() => false)) ? 'form' : '')), h.wait(this, 'page'));
   if (shown === 'done') {
-    await done.click();
-    await h.until(() => upload.isVisible(), h.WAIT.element);
+    await h.click(done, this);
+    await h.until(() => upload.isVisible(), h.wait(this));
   }
   await page.getByRole('radio', { name: 'Subscribe', exact: true }).check({ force: true });
   await page.getByRole('radio', { name: status === 'confirmed' ? 'Confirmed' : 'Unconfirmed', exact: true }).check({ force: true });
-  await h.choose(page, page.getByRole('textbox', { name: 'Lists to subscribe to.' }), list);
+  await h.choose(page, page.getByRole('textbox', { name: 'Lists to subscribe to.' }), list, this);
   await page.locator('input[type=file]').setInputFiles(found);
-  await page.getByRole('button', { name: /Upload\s*$/ }).click();
+  await h.click(page.getByRole('button', { name: /Upload\s*$/ }), this);
   const state = page.locator('section.wrap.status .is-capitalized').first();
   const result = await h.until(async () => {
     const t = h.fold(await state.innerText().catch(() => ''));
     const records = /records/i.test(await page.locator('section.wrap.status').innerText().catch(() => ''));
     return /finished|failed|stopped/i.test(t) && records ? t : '';
-  }, h.WAIT.page);
+  }, h.wait(this, 'page'));
   this.newsletterImport = { state: result, records: h.fold(await page.locator('section.wrap.status').innerText().catch(() => '')).match(/(\d+)\s*\/\s*(\d+)\s*records/i) };
   if (!/finished/i.test(result || '')) {
     const log = h.fold(await page.locator('.import-logs').innerText().catch(() => ''));
