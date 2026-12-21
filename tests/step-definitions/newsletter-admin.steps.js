@@ -33,7 +33,7 @@ When(/^(?:(?:I am|we are) on|(?:I|we) go to) the "([^"]*)" page of the admin$/, 
  */
 Then(/^the admin page should be titled "([^"]*)"$/, async function (title) {
   const page = this.page;
-  const got = await h.until(async () => { const t = await h.headingOf(page); return h.same(t.text, title) ? t : null; }, h.WAIT.element);
+  const got = await h.until(async () => { const t = await h.headingOf(page); return h.same(t.text, title) ? t : null; }, h.wait(this));
   if (!got) throw h.failure(page, `The admin page is titled "${(await h.headingOf(page)).text}", not "${title}".`, { hint: "The heading is the page's first one, above what it lists." });
 });
 
@@ -51,7 +51,7 @@ Then(/^the admin page should be titled "([^"]*)"$/, async function (title) {
  */
 Then(/^the admin page should count (\d+) items?$/, async function (n) {
   const page = this.page;
-  const got = await h.until(async () => { const t = await h.headingOf(page); return Number(t.count) === Number(n) ? t : null; }, h.WAIT.element);
+  const got = await h.until(async () => { const t = await h.headingOf(page); return Number(t.count) === Number(n) ? t : null; }, h.wait(this));
   if (!got) {
     const t = await h.headingOf(page);
     throw h.failure(page, t.count === undefined ? `The heading "${t.text}" carries no count.` : `The admin page counts ${t.count} items, not ${n}.`, { hint: 'The count is in brackets after the heading; a search narrows it.' });
@@ -72,7 +72,7 @@ Then(/^the admin page should count (\d+) items?$/, async function (n) {
  * Hint: The action may have been refused (a red message), or the server may not have answered.
  */
 Then(/^the admin should confirm "((?:[^"\\]|\\.)*)"$/, async function (text) {
-  await h.expectToast(this.page, 'success', text.replace(/\\"/g, '"'));
+  await h.expectToast(this.page, 'success', text.replace(/\\"/g, '"'), h.wait(this, 'request'));
 });
 
 /**
@@ -88,7 +88,7 @@ Then(/^the admin should confirm "((?:[^"\\]|\\.)*)"$/, async function (text) {
  * Hint: The action may have been accepted, or refused with other words: the message is the red one at the top of the page.
  */
 Then(/^the admin should refuse with "((?:[^"\\]|\\.)*)"$/, async function (text) {
-  await h.expectToast(this.page, 'danger', text.replace(/\\"/g, '"'));
+  await h.expectToast(this.page, 'danger', text.replace(/\\"/g, '"'), h.wait(this, 'request'));
 });
 
 /**
@@ -107,11 +107,11 @@ When(/^(?:I|we) open the "([^"]*)" tab of the settings$/, async function (name) 
   const page = this.page;
   if (!/\/admin\/settings\/?$/.test(new URL(page.url() || 'about:blank', h.base(this)).pathname)) await h.go(this, '/admin/settings');
   const tab = page.getByRole('tab', { name: h.exactly(name) });
-  if (!(await h.until(() => tab.isVisible(), h.WAIT.element))) {
+  if (!(await h.until(() => tab.isVisible(), h.wait(this)))) {
     throw h.failure(page, `The settings have no tab "${name}".`, { found: h.quoted(await page.getByRole('tab').allInnerTexts()), hint: 'The tabs are named as the page shows them, such as "General" and "SMTP".' });
   }
-  await tab.click();
-  await h.until(async () => (await tab.getAttribute('aria-selected')) === 'true', h.WAIT.element);
+  await h.click(tab, this);
+  await h.until(async () => (await tab.getAttribute('aria-selected')) === 'true', h.wait(this));
 });
 
 /** The panel of the settings tab that is open. */
@@ -135,11 +135,11 @@ function openPanel(page) {
 Then(/^the settings field "([^"]*)" should hold "([^"]*)"$/, async function (label, value) {
   const page = this.page;
   const control = h.field(openPanel(page), label);
-  if (!(await h.until(async () => (await control.count()) > 0, h.WAIT.element))) {
+  if (!(await h.until(async () => (await control.count()) > 0, h.wait(this)))) {
     throw h.failure(page, `The open tab of the settings has no setting "${label}".`, { hint: 'Open the tab that holds it first: When I open the "General" tab of the settings' });
   }
   const read = async () => control.evaluate((e) => (e.type === 'checkbox' ? (e.checked ? 'on' : 'off') : e.value));
-  const got = await h.until(async () => (h.same(await read(), value) ? 'yes' : ''), h.WAIT.element);
+  const got = await h.until(async () => (h.same(await read(), value) ? 'yes' : ''), h.wait(this));
   if (!got) throw h.failure(page, `The setting "${label}" is "${await read()}", not "${value}".`, { hint: 'Open the tab that holds it first: When I open the "General" tab of the settings' });
 });
 
@@ -154,7 +154,7 @@ Then(/^the settings field "([^"]*)" should hold "([^"]*)"$/, async function (lab
  * Example #5: And I set the settings field "Root URL" to "https://letters.example.com"
  */
 When(/^(?:I|we) set the settings field "([^"]*)" to "([^"]*)"$/, async function (label, value) {
-  await h.setField(this.page, openPanel(this.page), label, value);
+  await h.setField(this.page, openPanel(this.page), label, value, this);
 });
 
 /**
@@ -171,13 +171,13 @@ When(/^(?:I|we) set the settings field "([^"]*)" to "([^"]*)"$/, async function 
  */
 When(/^(?:I |we )*save the settings and wait for the reload$/, async function () {
   const page = this.page;
-  const answer = page.waitForResponse((r) => /\/api\/settings$/.test(r.url()) && r.request().method() === 'PUT', { timeout: h.WAIT.request }).catch(() => null);
-  await page.getByRole('button', { name: /^[^A-Za-z]*Save\s*$/ }).first().click();
+  const answer = page.waitForResponse((r) => /\/api\/settings$/.test(r.url()) && r.request().method() === 'PUT', { timeout: h.wait(this, 'request') }).catch(() => null);
+  await h.click(page.getByRole('button', { name: /^[^A-Za-z]*Save\s*$/ }).first(), this);
   const res = await answer;
   if (!res || !res.ok()) throw h.failure(page, 'The settings were not saved.', { found: res ? `HTTP ${res.status()}` : 'no answer', hint: 'A field may be refused (a red message names it).' });
   // The server restarts with the new settings; the page waits for it behind a full-page overlay.
-  await h.until(async () => (await page.locator('.loading-overlay.is-full-page.is-active').count()) > 0, 3000);
-  await h.adminReady(page, h.WAIT.page);
+  await h.ifShown(page.locator('.loading-overlay.is-full-page.is-active'), this);
+  await h.adminReady(page, h.wait(this, 'page'));
 });
 
 /** The block of a mail server on the SMTP tab, by its place (1 is the first). */
@@ -245,11 +245,11 @@ When(/^(?:I|we) test the mail server (\d+) by sending to "([^"]*)"$/, async func
   const page = this.page;
   const block = await mailServer(this, n);
   const box = block.getByPlaceholder('email@site.com');
-  if (!(await box.isVisible().catch(() => false))) await block.getByText('Test connection', { exact: true }).click();
-  await h.until(() => box.isVisible(), h.WAIT.element);
+  if (!(await box.isVisible().catch(() => false))) await h.click(block.getByText('Test connection', { exact: true }), this);
+  await h.until(() => box.isVisible(), h.wait(this));
   await box.fill(to);
-  const answer = page.waitForResponse((r) => /\/api\/settings\/smtp\/test$/.test(r.url()), { timeout: h.WAIT.send }).catch(() => null);
-  await block.getByRole('button', { name: h.exactly('Send e-mail') }).click();
+  const answer = page.waitForResponse((r) => /\/api\/settings\/smtp\/test$/.test(r.url()), { timeout: h.wait(this, 'send') }).catch(() => null);
+  await h.click(block.getByRole('button', { name: h.exactly('Send e-mail') }), this);
   await answer;
 });
 
@@ -268,7 +268,7 @@ When(/^(?:I|we) test the mail server (\d+) by sending to "([^"]*)"$/, async func
 Then(/^the list of users should show "([^"]*)" with the role "([^"]*)"$/, async function (username, role) {
   const page = this.page;
   if (!/\/admin\/users\/?$/.test(new URL(page.url()).pathname)) await h.go(this, '/admin/users');
-  const row = await h.rowNamed(page, 'Username', username);
+  const row = await h.rowNamed(page, 'Username', username, this);
   const got = h.fold(await row.locator('td[data-label=Role]').innerText()).replace(/^[^\w]+/, '').trim();
   if (!h.holds(got, role)) throw h.failure(page, `The account "${username}" has the role "${got}", not "${role}".`, { hint: 'The role is the link in the Role column of its row.' });
 });
@@ -289,8 +289,8 @@ Then(/^the list of users should show "([^"]*)" with the role "([^"]*)"$/, async 
 When(/^(?:I|we) create the user role "([^"]*)" allowing "([^"]*)"$/, async function (name, allowing) {
   const page = this.page;
   await h.go(this, '/admin/users/roles/users');
-  await page.locator('[data-cy=btn-new]').first().click();
-  const m = await h.openModal(page, 'New user role');
+  await h.click(page.locator('[data-cy=btn-new]').first(), this);
+  const m = await h.openModal(page, 'New user role', this);
   await m.locator('input[name=name]').fill(name);
   const wanted = h.items(allowing);
   const all = await m.locator('input[type=checkbox]').evaluateAll((a) => a.map((x) => x.value));
@@ -298,10 +298,10 @@ When(/^(?:I|we) create the user role "([^"]*)" allowing "([^"]*)"$/, async funct
   if (unknown.length) throw h.failure(page, `The role form has no permission ${h.quoted(unknown)}.`, { found: h.quoted(all), hint: 'The permissions are named as the form lists them, group by group, such as "subscribers:get".' });
   for (const value of all) {
     const box = m.locator(`input[type=checkbox][value="${value}"]`);
-    if ((await box.isChecked()) !== wanted.includes(value)) await box.locator('xpath=..').locator('.check').click();
+    if ((await box.isChecked()) !== wanted.includes(value)) await h.click(box.locator('xpath=..').locator('.check'), this);
   }
-  const answer = page.waitForResponse((r) => /\/api\/roles\/users$/.test(r.url()) && r.request().method() === 'POST', { timeout: h.WAIT.request }).catch(() => null);
-  await m.getByRole('button', { name: h.exactly('Save') }).click();
+  const answer = page.waitForResponse((r) => /\/api\/roles\/users$/.test(r.url()) && r.request().method() === 'POST', { timeout: h.wait(this, 'request') }).catch(() => null);
+  await h.click(m.getByRole('button', { name: h.exactly('Save') }), this);
   await answer;
 });
 
@@ -320,14 +320,14 @@ When(/^(?:I|we) create the user role "([^"]*)" allowing "([^"]*)"$/, async funct
 Then(/^the user role "([^"]*)" should( not)? allow "([^"]*)"$/, async function (name, not, permission) {
   const page = this.page;
   if (!/\/admin\/users\/roles\/users\/?$/.test(new URL(page.url()).pathname)) await h.go(this, '/admin/users/roles/users');
-  const row = await h.rowNamed(page, 'Role', name);
+  const row = await h.rowNamed(page, 'Role', name, this);
   const edit = row.locator('[data-cy=btn-edit]');
-  if (await edit.count()) await edit.click(); else await row.locator('td[data-label=Role] a').first().click();
-  const m = await h.openModal(page, name);
+  if (await edit.count()) await h.click(edit, this); else await h.click(row.locator('td[data-label=Role] a').first(), this);
+  const m = await h.openModal(page, name, this);
   const box = m.locator(`input[type=checkbox][value="${permission}"]`);
   if (!(await box.count())) throw h.failure(page, `The role form has no permission "${permission}".`, { hint: 'The permissions are named as the form lists them, such as "subscribers:get".' });
   const on = await box.isChecked();
-  await m.getByRole('button', { name: h.exactly('Close') }).click();
+  await h.click(m.getByRole('button', { name: h.exactly('Close') }), this);
   if (Boolean(not) === on) throw h.failure(page, `The user role "${name}" ${on ? 'allows' : 'does not allow'} "${permission}".`, { hint: 'A role allows the permissions ticked in its form.' });
 });
 
@@ -342,7 +342,7 @@ Then(/^the user role "([^"]*)" should( not)? allow "([^"]*)"$/, async function (
  */
 Then(/^the list of user roles should( not)? show "([^"]*)"$/, async function (not, name) {
   if (!/\/admin\/users\/roles\/users\/?$/.test(new URL(this.page.url()).pathname)) await h.go(this, '/admin/users/roles/users');
-  await h.expectRow(this.page, 'Role', name, Boolean(not));
+  await h.expectRow(this.page, 'Role', name, Boolean(not), this);
 });
 
 /**
@@ -357,9 +357,9 @@ Then(/^the list of user roles should( not)? show "([^"]*)"$/, async function (no
 When(/^(?:I|we) delete the user role "([^"]*)"$/, async function (name) {
   const page = this.page;
   if (!/\/admin\/users\/roles\/users\/?$/.test(new URL(page.url()).pathname)) await h.go(this, '/admin/users/roles/users');
-  const row = await h.rowNamed(page, 'Role', name);
-  await row.locator('[data-cy=btn-delete]').click();
-  const answer = page.waitForResponse((r) => /\/api\/roles\/\d+$/.test(r.url()) && r.request().method() === 'DELETE', { timeout: h.WAIT.request }).catch(() => null);
-  await h.confirmDialog(page);
+  const row = await h.rowNamed(page, 'Role', name, this);
+  await h.click(row.locator('[data-cy=btn-delete]'), this);
+  const answer = page.waitForResponse((r) => /\/api\/roles\/\d+$/.test(r.url()) && r.request().method() === 'DELETE', { timeout: h.wait(this, 'request') }).catch(() => null);
+  await h.confirmDialog(page, this);
   await answer;
 });

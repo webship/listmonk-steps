@@ -13,8 +13,8 @@ async function onLists(world) {
 }
 
 /** Wait for the answer of a save of a list. */
-function listSaved(page, method) {
-  return page.waitForResponse((r) => /\/api\/lists(\/\d+)?$/.test(r.url()) && r.request().method() === method, { timeout: h.WAIT.request }).catch(() => null);
+function listSaved(page, method, world) {
+  return page.waitForResponse((r) => /\/api\/lists(\/\d+)?$/.test(r.url()) && r.request().method() === method, { timeout: h.wait(world, 'request') }).catch(() => null);
 }
 
 /**
@@ -31,8 +31,8 @@ function listSaved(page, method) {
 When(/^(?:I|we) create the (public|private) (single|double) opt-in mailing list "([^"]*)"(?: tagged "([^"]*)")?(?: described as "([^"]*)")?$/, async function (type, optin, name, tags, description) {
   const page = this.page;
   await onLists(this);
-  await page.locator('[data-cy=btn-new]').first().click();
-  const m = await h.openModal(page, 'New list');
+  await h.click(page.locator('[data-cy=btn-new]').first(), this);
+  const m = await h.openModal(page, 'New list', this);
   await m.locator('input[name=name]').fill(name);
   await m.locator('select[name=type]').selectOption(type);
   await m.locator('select[name=optin]').selectOption(optin);
@@ -41,8 +41,8 @@ When(/^(?:I|we) create the (public|private) (single|double) opt-in mailing list 
     await m.locator('input[name=tags]').press('Enter');
   }
   if (description) await m.locator('textarea[name=description]').fill(description);
-  const answer = listSaved(page, 'POST');
-  await m.locator('[data-cy=btn-save]').click();
+  const answer = listSaved(page, 'POST', this);
+  await h.click(m.locator('[data-cy=btn-save]'), this);
   await answer;
 });
 
@@ -58,13 +58,13 @@ When(/^(?:I|we) create the (public|private) (single|double) opt-in mailing list 
 When(/^(?:I|we) make the mailing list "([^"]*)" (public|private|single opt-in|double opt-in)$/, async function (name, what) {
   const page = this.page;
   await onLists(this);
-  const row = await h.rowNamed(page, 'Name', name);
-  await row.locator('[data-cy=btn-edit]').click();
-  const m = await h.openModal(page, '');
+  const row = await h.rowNamed(page, 'Name', name, this);
+  await h.click(row.locator('[data-cy=btn-edit]'), this);
+  const m = await h.openModal(page, '', this);
   if (/opt-in/.test(what)) await m.locator('select[name=optin]').selectOption(what.split(' ')[0]);
   else await m.locator('select[name=type]').selectOption(what);
-  const answer = listSaved(page, 'PUT');
-  await m.locator('[data-cy=btn-save]').click();
+  const answer = listSaved(page, 'PUT', this);
+  await h.click(m.locator('[data-cy=btn-save]'), this);
   await answer;
 });
 
@@ -79,7 +79,7 @@ When(/^(?:I|we) make the mailing list "([^"]*)" (public|private|single opt-in|do
  */
 Then(/^the list of mailing lists should( not)? show "([^"]*)"$/, async function (not, name) {
   await onLists(this);
-  await h.expectRow(this.page, 'Name', name, Boolean(not));
+  await h.expectRow(this.page, 'Name', name, Boolean(not), this);
 });
 
 /**
@@ -95,7 +95,7 @@ When(/^(?:I|we) search the mailing lists for "([^"]*)"$/, async function (text) 
   const page = this.page;
   await onLists(this);
   const box = page.locator('input[name=query]').first();
-  const answer = page.waitForResponse((r) => /\/api\/lists\?/.test(r.url()) && r.request().method() === 'GET', { timeout: h.WAIT.request }).catch(() => null);
+  const answer = page.waitForResponse((r) => /\/api\/lists\?/.test(r.url()) && r.request().method() === 'GET', { timeout: h.wait(this, 'request') }).catch(() => null);
   await box.fill(text);
   await box.press('Enter');
   await answer;
@@ -117,9 +117,9 @@ When(/^(?:I|we) search the mailing lists for "([^"]*)"$/, async function (text) 
 Then(/^the mailing list "([^"]*)" should be (public|private|single opt-in|double opt-in)$/, async function (name, what) {
   const page = this.page;
   await onLists(this);
-  const row = await h.rowNamed(page, 'Name', name);
+  const row = await h.rowNamed(page, 'Name', name, this);
   const cy = /opt-in/.test(what) ? `optin-${what.split(' ')[0]}` : `type-${what}`;
-  const ok = await h.until(async () => (await row.locator(`td[data-label=Type] [data-cy="${cy}"]`).count()) > 0, h.WAIT.element);
+  const ok = await h.until(async () => (await row.locator(`td[data-label=Type] [data-cy="${cy}"]`).count()) > 0, h.wait(this));
   if (!ok) {
     const shown = h.fold(await row.locator('td[data-label=Type] .tags').innerText().catch(() => ''));
     throw h.failure(page, `The mailing list "${name}" is "${shown}", not ${what}.`, { hint: 'The Type column of its row shows its type and its opt-in.' });
@@ -141,9 +141,9 @@ Then(/^the mailing list "([^"]*)" should be (public|private|single opt-in|double
 Then(/^the mailing list "([^"]*)" should have (\d+) subscribers?$/, async function (name, n) {
   const page = this.page;
   await h.go(this, '/admin/lists');
-  const row = await h.rowNamed(page, 'Name', name);
+  const row = await h.rowNamed(page, 'Name', name, this);
   const read = async () => Number((h.fold(await row.locator('td[data-label=Subscribers]').innerText()).match(/\d+/) || [NaN])[0]);
-  const ok = await h.until(async () => (await read()) === Number(n), h.WAIT.element);
+  const ok = await h.until(async () => (await read()) === Number(n), h.wait(this));
   if (!ok) throw h.failure(page, `The mailing list "${name}" has ${await read()} subscriber(s), not ${n}.`, { hint: 'The count is the number in the Subscribers column; the page may need to be opened again after a change.' });
 });
 
@@ -159,9 +159,9 @@ Then(/^the mailing list "([^"]*)" should have (\d+) subscribers?$/, async functi
 When(/^(?:I|we) delete the mailing list "([^"]*)"$/, async function (name) {
   const page = this.page;
   await onLists(this);
-  const row = await h.rowNamed(page, 'Name', name);
-  await row.locator('[data-cy=btn-delete]').click();
-  const answer = listSaved(page, 'DELETE');
-  await h.confirmDialog(page);
+  const row = await h.rowNamed(page, 'Name', name, this);
+  await h.click(row.locator('[data-cy=btn-delete]'), this);
+  const answer = listSaved(page, 'DELETE', this);
+  await h.confirmDialog(page, this);
   await answer;
 });

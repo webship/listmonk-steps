@@ -37,7 +37,12 @@ follow the link "Confirm subscription" in the email`. Mail never leaves the proj
 
 The admin is a single-page application. Every step waits for its own signals: the loading overlay, the server's answer
 to the action, and the message (green or red) at the top of the page that answers every save; a campaign is followed
-until its state changes. No step waits on the clock.
+until its state changes. No step waits on the clock. Each wait has a ceiling from the configuration: webship-js's
+`worldParameters.timeouts` (`step` 10 s for what a step waits to see, `page` 30 s for a page or an answer of the
+server; `WEBSHIP_WAIT_STEP` and `WEBSHIP_WAIT_PAGE` win), and the pack's own `worldParameters.newsletter`: `sendWait`
+(seconds; a mail sent, a campaign that runs; `WEBSHIP_NEWSLETTER_SEND_WAIT`, the page length by default) and `refresh`
+(seconds; how often a step that follows a running campaign opens its page again; `WEBSHIP_NEWSLETTER_REFRESH`, the
+lookup length by default).
 
 ## The steps to know first
 
@@ -129,6 +134,11 @@ worldParameters: {
     editor: { username: 'editor', password: 'dD.123123ddd', email: 'editor@example.com' },
     viewer: { username: 'viewer', password: 'dD.123123ddd', email: 'viewer@example.com' },
   },
+  // The ceilings of the waits, in ms (webship-js's waitBudget; WEBSHIP_WAIT_LOOKUP, _STEP and _PAGE win).
+  timeouts: { lookup: 5000, step: 10000, page: 30000 },
+  // A mail sent or a campaign that runs may take longer (seconds), and a running campaign's page is opened again
+  // every few seconds.
+  newsletter: { sendWait: 40, refresh: 3 },
   // … webship-js's own parameters (minWaitTime, screenshot …)
 },
 ```

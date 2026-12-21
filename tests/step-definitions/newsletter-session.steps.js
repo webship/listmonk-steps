@@ -84,7 +84,7 @@ Given(/^(I am|we are) not logged in$/, async function (pronounCase) {
  */
 Then(/^the login should be refused with "([^"]*)"$/, async function (expected) {
   const page = this.page;
-  const said = await h.until(() => h.loginRefusal(page), h.WAIT.element);
+  const said = await h.until(() => h.loginRefusal(page), h.wait(this));
   if (!said || !h.holds(said, expected)) {
     throw h.failure(page, `The login was not refused with "${expected}".`, { found: said ? `"${said}"` : 'no refusal', hint: 'The account may have logged in; the refusal is the red line above the button of the form.' });
   }
@@ -108,7 +108,7 @@ Then(/^(I |we )*should be logged in as "([^"]*)"$/, async function (pronounCase,
   const who = await h.until(async () => {
     const me = await h.currentUser(this);
     return h.same(me, user.username) ? me : '';
-  }, h.WAIT.element);
+  }, h.wait(this));
   if (!who) {
     throw h.failure(this.page, `The session is not the "${handle}" user's.`, { found: (await h.currentUser(this)) || 'nobody is logged in', hint: 'The login may have been refused; Then the login should be refused with "…" says why.' });
   }
@@ -128,7 +128,7 @@ Then(/^(I |we )*should be logged in as "([^"]*)"$/, async function (pronounCase,
  * Hint: Log out with: When I log out through the account menu
  */
 Then(/^(I |we )*should not be logged in$/, async function (pronounCase) {
-  const who = await h.until(async () => ((await h.currentUser(this)) ? '' : 'nobody'), h.WAIT.element);
+  const who = await h.until(async () => ((await h.currentUser(this)) ? '' : 'nobody'), h.wait(this));
   if (!who) throw h.failure(this.page, `The browser is still logged in as "${await h.currentUser(this)}".`, { hint: 'Log out with: When I log out through the account menu' });
 });
 
@@ -149,10 +149,12 @@ When(/^(I |we )*log out through the account menu$/, async function (pronounCase)
   if (!/\/admin(\/|$)/.test(new URL(page.url() || 'about:blank', h.base(this)).pathname) || /\/admin\/login/.test(page.url())) await h.go(this, '/admin/');
   await h.adminReady(page);
   const menu = page.locator('.navbar-item.has-dropdown.user');
-  await menu.locator('.navbar-link').click();
+  await h.click(menu.locator('.navbar-link'), this);
   const logout = menu.locator('.navbar-dropdown a').filter({ hasText: h.exactly('Logout') }).last();
-  if (!(await h.until(() => logout.isVisible(), h.WAIT.element))) throw h.failure(page, 'The account menu has no "Logout".', { hint: 'Open a page of the admin first: the account menu is in its top bar.' });
-  await Promise.all([page.waitForURL((u) => !/\/admin(\/|$)/.test(u.pathname), { timeout: h.WAIT.page }).catch(() => {}), logout.click()]);
+  if (!(await h.until(() => logout.isVisible(), h.wait(this)))) throw h.failure(page, 'The account menu has no "Logout".', { hint: 'Open a page of the admin first: the account menu is in its top bar.' });
+  await h.click(logout, this);
+  const out = await h.until(async () => !/\/admin(\/|$)/.test(new URL(page.url()).pathname), h.wait(this, 'page'));
+  if (!out) throw h.failure(page, 'The site did not leave the admin after "Logout".', { hint: 'The account menu\'s "Logout" ends the session and opens the login page.' });
   this.amLoggedIn = '';
 });
 
@@ -171,9 +173,9 @@ When(/^(I |we )*log out through the account menu$/, async function (pronounCase)
  */
 Then(/^(I |we )*should( not)? see the first-run form$/, async function (pronounCase, not) {
   const page = this.page;
-  if (!/\/admin\/login/.test(page.url())) await page.goto(h.url(this, '/admin/login'), { waitUntil: 'domcontentloaded' });
+  if (!/\/admin\/login/.test(page.url())) await h.gotoUrl(page, h.url(this, '/admin/login'));
   const repeat = page.getByLabel('Repeat password');
-  const shown = await h.until(async () => ((await repeat.isVisible().catch(() => false)) ? 'yes' : (not ? 'no' : '')), not ? 2000 : h.WAIT.page);
+  const shown = await h.until(async () => ((await repeat.isVisible().catch(() => false)) ? 'yes' : (not ? 'no' : '')), not ? 2000 : h.wait(this, 'page'));
   if (!not && shown !== 'yes') throw h.failure(page, 'The site does not show its first-run form.', { hint: 'The site has an account already: the form shows only on a fresh install (the build with FIRST_RUN=1).' });
   if (not && shown === 'yes') throw h.failure(page, 'The site shows its first-run form: it has no account yet.', { hint: 'Make the first administrator: When I make the first administrator "administrator" with the email "administrator@example.com" and the password "…"' });
 });
@@ -191,15 +193,15 @@ Then(/^(I |we )*should( not)? see the first-run form$/, async function (pronounC
  */
 When(/^(I |we )*make the first administrator "([^"]*)" with the email "([^"]*)" and the password "([^"]*)"(?: repeated as "([^"]*)")?$/, async function (pronounCase, username, email, password, repeated) {
   const page = this.page;
-  if (!/\/admin\/login/.test(page.url())) await page.goto(h.url(this, '/admin/login'), { waitUntil: 'domcontentloaded' });
+  if (!/\/admin\/login/.test(page.url())) await h.gotoUrl(page, h.url(this, '/admin/login'));
   const repeat = page.getByLabel('Repeat password');
-  if (!(await h.until(() => repeat.isVisible(), h.WAIT.page))) throw h.failure(page, 'The site does not show its first-run form.', { hint: 'The site has an account already: the form shows only on a fresh install.' });
+  if (!(await h.until(() => repeat.isVisible(), h.wait(this, 'page')))) throw h.failure(page, 'The site does not show its first-run form.', { hint: 'The site has an account already: the form shows only on a fresh install.' });
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await repeat.fill(repeated === undefined || repeated === null ? password : repeated);
-  await Promise.all([page.waitForLoadState('domcontentloaded'), page.getByRole('button', { name: h.exactly('Continue') }).click()]);
-  await h.until(async () => /\/admin\/?$/.test(new URL(page.url()).pathname) || (await page.locator('.error').count()) > 0, h.WAIT.page);
+  await Promise.all([page.waitForLoadState('domcontentloaded'), h.click(page.getByRole('button', { name: h.exactly('Continue') }), this)]);
+  await h.until(async () => /\/admin\/?$/.test(new URL(page.url()).pathname) || (await page.locator('.error').count()) > 0, h.wait(this, 'page'));
 });
 
 /**
@@ -216,7 +218,7 @@ When(/^(I |we )*make the first administrator "([^"]*)" with the email "([^"]*)" 
  */
 Then(/^the first-run form should refuse with "([^"]*)"$/, async function (expected) {
   const page = this.page;
-  const said = await h.until(() => h.loginRefusal(page), h.WAIT.element);
+  const said = await h.until(() => h.loginRefusal(page), h.wait(this));
   if (!said || !h.holds(said, expected)) throw h.failure(page, `The first-run form did not refuse with "${expected}".`, { found: said ? `"${said}"` : 'no refusal', hint: 'The form may have been accepted (the site then shows its dashboard).' });
 });
 
@@ -263,6 +265,6 @@ Then(/^the admin should deny access with "([^"]*)"$/, async function (expected) 
     alerts.forEach((a) => seen.add(h.fold(a)));
     (await h.toasts(page)).filter((t) => t.kind === 'danger').forEach((t) => seen.add(t.text));
     return [...seen].find((t) => h.holds(t, expected));
-  }, h.WAIT.element);
+  }, h.wait(this));
   if (!found) throw h.failure(page, `The admin did not deny access with "${expected}".`, { found: seen.size ? h.quoted([...seen]) : 'no refusal', hint: "The account's role may allow the page; a refusal shows as a red notice in the page and at its top." });
 });
